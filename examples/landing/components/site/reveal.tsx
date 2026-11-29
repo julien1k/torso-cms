@@ -24,12 +24,15 @@ export function RevealOnScroll() {
       if (seen.has(el)) return;
       seen.add(el);
       const order = Number(getComputedStyle(el).getPropertyValue("--i")) || 0;
-      el.animate(
-        reduced
-          ? [{ opacity: 0, transform: "none" }, { opacity: 1, transform: "none" }]
-          : [{ opacity: 0, transform: "translateY(20px)" }, { opacity: 1, transform: "none" }],
-        { duration: reduced ? 400 : 700, delay: order * 70, easing: reduced ? "ease" : EASE, fill: "both" },
-      );
+      const timing = { duration: reduced ? 400 : 700, delay: order * 70, easing: reduced ? "ease" : EASE };
+      // Only opacity is held after the animation: CSS hides the element, so the end state
+      // has to stay. A held transform would outrank every stylesheet rule, including hover
+      // effects such as `.lift`, so the slide lets go once it lands on `none`, which is
+      // what CSS says anyway.
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { ...timing, fill: "both" });
+      if (!reduced) {
+        el.animate([{ transform: "translateY(20px)" }, { transform: "none" }], { ...timing, fill: "backwards" });
+      }
       // Pixel icons inside draw themselves, one square after another.
       el.querySelectorAll<SVGRectElement>(".glyph rect").forEach((rect) => {
         const n = Number(rect.style.getPropertyValue("--n")) || 0;
