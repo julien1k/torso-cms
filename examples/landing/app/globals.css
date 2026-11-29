@@ -3,6 +3,20 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * Hover styles apply everywhere except on touch screens. Tailwind's default asks for
+ * `(hover: hover)`, but Chrome on some Windows machines reports no pointer at all even
+ * with a mouse plugged in, and then nothing on the site reacted to it. A touch screen
+ * says so plainly (no hover, a coarse pointer), so that is what is excluded instead.
+ */
+@custom-variant hover {
+  @media not all and (hover: none) and (pointer: coarse) {
+    &:hover {
+      @slot;
+    }
+  }
+}
+
 @theme inline {
   --color-paper: var(--paper);
   --color-ink: var(--ink);
@@ -246,7 +260,7 @@
     transform 160ms var(--ease-out),
     box-shadow 160ms var(--ease-out),
     border-color 160ms ease;
-  @media (hover: hover) and (pointer: fine) {
+  @media not all and (hover: none) and (pointer: coarse) {
     &:hover {
       /* A hard, unblurred shadow: the card steps up by exactly four pixels. */
       transform: translate(-4px, -4px);
@@ -297,7 +311,7 @@
     opacity: 0;
   }
 }
-@media (hover: hover) and (pointer: fine) {
+@media not all and (hover: none) and (pointer: coarse) {
   /* Hovered text in the editor is dashed; text being edited is solid, with a caret. */
   .editable:hover {
     outline-style: solid;
@@ -327,13 +341,13 @@
 }
 
 /* Touch screens have no hover, so the headline word simply keeps its caret blinking. */
-@media (hover: none) {
+@media (hover: none) and (pointer: coarse) {
   .editable::after {
     opacity: 1;
     animation: caret 1.06s steps(1) infinite;
   }
 }
-@media (hover: none) and (prefers-reduced-motion: reduce) {
+@media (hover: none) and (pointer: coarse) and (prefers-reduced-motion: reduce) {
   .editable::after {
     animation: none;
   }

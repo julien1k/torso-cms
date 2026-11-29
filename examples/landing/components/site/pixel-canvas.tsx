@@ -123,7 +123,6 @@ export function PixelCanvas({
     // Content usually sits on top of the canvas, so listen on the surface that holds both.
     const host = canvas.closest<HTMLElement>("[data-pixel-surface]") ?? canvas.parentElement!;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const hoverable = window.matchMedia("(hover: hover) and (pointer: fine)");
     let disposed = false;
     let frame = 0;
     let cleanup = () => {};
@@ -221,7 +220,9 @@ export function PixelCanvas({
       canvas.dataset.ready = "true";
 
       const onMove = (event: PointerEvent) => {
-        if (event.pointerType !== "mouse" || !hoverable.matches || reduced.matches) return;
+        // A mouse event is proof enough of a mouse. Media queries are not: Chrome on some
+        // Windows machines reports no hover-capable pointer while one is in use.
+        if (event.pointerType !== "mouse" || reduced.matches) return;
         const place = placement();
         pointer = { x: (event.clientX - place.left) / place.scale, y: (event.clientY - place.top) / place.scale };
         wake();
