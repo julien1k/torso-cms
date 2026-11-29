@@ -12,6 +12,13 @@ updates:
       default-days: 7
     open-pull-requests-limit: 5
     groups:
+      security-updates:
+        applies-to: security-updates
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
       minor-and-patch:
         applies-to: version-updates
         patterns:

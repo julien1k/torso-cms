@@ -14,6 +14,7 @@ concurrency:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
   statuses: read
   checks: read
 
@@ -34,6 +35,13 @@ jobs:
           script: |
             const { owner, repo } = context.repo;
             const requireVercel = process.env.REQUIRE_VERCEL !== "false";
+            const LOCKFILES = new Set([
+              "package-lock.json",
+              "pnpm-lock.yaml",
+              "yarn.lock",
+              "bun.lock",
+              "bun.lockb",
+            ]);
 
             const targetSha =
               context.eventName === "status"
@@ -49,34 +57,36 @@ jobs:
               per_page: 100,
             });
 
-            const candidates = openPrs.filter((pr) => {
-              if (pr.user?.login !== "dependabot[bot]") return false;
-              if (pr.draft) return false;
-              if (targetSha && pr.head.sha !== targetSha) return false;
-              return true;
-            });
+            const dependabotPrs = openPrs.filter(
+              (pr) => pr.user?.login === "dependabot[bot]" && !pr.draft,
+            );
+
+            const candidates = targetSha
+              ? dependabotPrs.filter((pr) => pr.head.sha === targetSha)
+              : dependabotPrs;
 
             if (candidates.length === 0) {
               core.info("No matching open Dependabot PRs.");
               return;
             }
 
-            function isEligibleUpdate(pr) {
-              // 1. Grouped minor & patch updates defined in dependabot.yml
+            function isEligibleUpdate(pr, files) {
+              // 1. Grouped minor & patch or security minor & patch PRs defined in dependabot.yml
               if (
                 pr.head.ref.startsWith("dependabot/npm_and_yarn/") &&
-                pr.head.ref.includes("minor-and-patch")
+                (pr.head.ref.includes("minor-and-patch") ||
+                  pr.head.ref.includes("security-updates"))
               ) {
-                return { ok: true, reason: "grouped minor-and-patch" };
+                return { ok: true, reason: "grouped minor/patch" };
               }
 
-              // 2. Single-package updates (e.g. security updates): allow same-major bumps only
-              const match = pr.title.match(
+              // 2. Single-package title: "from X.Y.Z to A.B.C"
+              const titleMatch = pr.title.match(
                 /\bfrom\s+v?(\d+)\.(\d+)\.(\d+)(?:[^\s]*)?\s+to\s+v?(\d+)\.(\d+)\.(\d+)/i,
               );
-              if (match) {
-                const fromMajor = Number(match[1]);
-                const toMajor = Number(match[4]);
+              if (titleMatch) {
+                const fromMajor = Number(titleMatch[1]);
+                const toMajor = Number(titleMatch[4]);
                 if (toMajor === fromMajor) {
                   return { ok: true, reason: `same-major (${fromMajor}.x)` };
                 }
@@ -86,31 +96,89 @@ jobs:
                 };
               }
 
+              // 3. Multi-package or transitive security PRs (e.g. "Bump undici", "Bump zod and shadcn"):
+              //    verify every version bump listed in the body is same-major, or lockfile-only.
+              const body = pr.body ?? "";
+              if (/\|\s*major\s*\|/i.test(body)) {
+                return { ok: false, reason: "body table contains major bump" };
+              }
+
+              const bumpRegex =
+                /\bfrom\s+`?v?(\d+)\.\d+\.\d+[^\s`]*`?\s+to\s+`?v?(\d+)\.\d+\.\d+/gi;
+              let bodyMatches = 0;
+              for (const m of body.matchAll(bumpRegex)) {
+                bodyMatches += 1;
+                const fromMajor = Number(m[1]);
+                const toMajor = Number(m[2]);
+                if (toMajor !== fromMajor) {
+                  return {
+                    ok: false,
+                    reason: `body contains major bump (${fromMajor}.x -> ${toMajor}.x)`,
+                  };
+                }
+              }
+              if (bodyMatches > 0) {
+                return { ok: true, reason: `body same-major (${bodyMatches} bump(s))` };
+              }
+
+              const onlyLockfiles =
+                files.length > 0 &&
+                files.every((f) => LOCKFILES.has(f.filename.split("/").pop() ?? ""));
+              if (onlyLockfiles) {
+                return { ok: true, reason: "lockfile-only transitive update" };
+              }
+
               return { ok: false, reason: "unrecognized update scope" };
             }
+
+            async function requestRebaseOnce(prNumber, sha) {
+              const marker = `<!-- auto-rebase:${sha.slice(0, 12)} -->`;
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                owner,
+                repo,
+                issue_number: prNumber,
+                per_page: 100,
+              });
+              if (comments.some((c) => (c.body ?? "").includes(marker))) {
+                core.info(`PR #${prNumber}: rebase already requested for ${sha.slice(0, 7)}.`);
+                return false;
+              }
+              core.info(`PR #${prNumber}: requesting @dependabot rebase.`);
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: prNumber,
+                body: `@dependabot rebase\n${marker}`,
+              });
+              return true;
+            }
+
+            let mergedAny = false;
+            const mergedNumbers = new Set();
 
             for (const candidate of candidates) {
               const prNumber = candidate.number;
               const sha = candidate.head.sha;
               core.info(`Evaluating PR #${prNumber}: ${candidate.title}`);
 
-              const eligibility = isEligibleUpdate(candidate);
-              if (!eligibility.ok) {
-                core.info(`Skipping PR #${prNumber}: ${eligibility.reason}`);
-                continue;
-              }
-
-              // GITHUB_TOKEN cannot merge PRs that modify .github/workflows/*
               const files = await github.paginate(github.rest.pulls.listFiles, {
                 owner,
                 repo,
                 pull_number: prNumber,
                 per_page: 100,
               });
+
+              // GITHUB_TOKEN cannot merge PRs that modify .github/workflows/*
               if (files.some((f) => f.filename.startsWith(".github/workflows/"))) {
                 core.info(
                   `Skipping PR #${prNumber}: touches .github/workflows/ (manual merge required)`,
                 );
+                continue;
+              }
+
+              const eligibility = isEligibleUpdate(candidate, files);
+              if (!eligibility.ok) {
+                core.info(`Skipping PR #${prNumber}: ${eligibility.reason}`);
                 continue;
               }
 
@@ -181,18 +249,59 @@ jobs:
                 core.info(`PR #${prNumber} is already merged.`);
                 continue;
               }
-              if (fullPr.mergeable === false) {
-                core.info(`Skipping PR #${prNumber}: merge conflict.`);
+              if (fullPr.mergeable === false || fullPr.mergeable_state === "dirty") {
+                core.info(`PR #${prNumber} has merge conflicts.`);
+                await requestRebaseOnce(prNumber, sha);
                 continue;
               }
 
               core.info(`Merging PR #${prNumber} (${eligibility.reason})...`);
-              await github.rest.pulls.merge({
-                owner,
-                repo,
-                pull_number: prNumber,
-                sha,
-                merge_method: "squash",
-              });
-              core.info(`Merged PR #${prNumber}.`);
+              try {
+                await github.rest.pulls.merge({
+                  owner,
+                  repo,
+                  pull_number: prNumber,
+                  sha,
+                  merge_method: "squash",
+                });
+                core.info(`Merged PR #${prNumber}.`);
+                mergedAny = true;
+                mergedNumbers.add(prNumber);
+              } catch (err) {
+                const status = err?.status;
+                const msg = err?.message ?? String(err);
+                if (status === 405 || status === 409) {
+                  core.info(`PR #${prNumber} could not merge (${status}: ${msg}).`);
+                  await requestRebaseOnce(prNumber, sha);
+                  continue;
+                }
+                throw err;
+              }
+            }
+
+            // If we merged a PR, kick @dependabot rebase on the next conflicted eligible PR
+            // so lockfile-conflicted queues drain serially without a thundering herd.
+            if (mergedAny) {
+              for (const other of dependabotPrs) {
+                if (mergedNumbers.has(other.number)) continue;
+                const files = await github.paginate(github.rest.pulls.listFiles, {
+                  owner,
+                  repo,
+                  pull_number: other.number,
+                  per_page: 100,
+                });
+                if (files.some((f) => f.filename.startsWith(".github/workflows/"))) continue;
+                if (!isEligibleUpdate(other, files).ok) continue;
+
+                const { data: fullOther } = await github.rest.pulls.get({
+                  owner,
+                  repo,
+                  pull_number: other.number,
+                });
+                if (fullOther.merged) continue;
+                if (fullOther.mergeable === false || fullOther.mergeable_state === "dirty") {
+                  const requested = await requestRebaseOnce(other.number, other.head.sha);
+                  if (requested) break;
+                }
+              }
             }
