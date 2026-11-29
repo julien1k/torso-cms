@@ -1,0 +1,198 @@
+# Managed by julien1k/julien1k.com (standards/dependabot)
+name: Dependabot Auto-Merge
+
+on:
+  status:
+  check_suite:
+    types: [completed]
+  workflow_dispatch:
+
+concurrency:
+  group: dependabot-automerge-${{ github.event.sha || github.event.check_suite.head_sha || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  statuses: read
+  checks: read
+
+jobs:
+  automerge:
+    name: Auto-merge Dependabot PR
+    runs-on: ubuntu-latest
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'status' && github.event.state == 'success') ||
+      (github.event_name == 'check_suite' && github.event.check_suite.conclusion == 'success')
+    steps:
+      - name: Check and merge eligible Dependabot PRs
+        uses: actions/github-script@v9
+        env:
+          REQUIRE_VERCEL: ${{ vars.DEPENDABOT_REQUIRE_VERCEL }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const requireVercel = process.env.REQUIRE_VERCEL !== "false";
+
+            const targetSha =
+              context.eventName === "status"
+                ? context.payload.sha
+                : context.eventName === "check_suite"
+                  ? context.payload.check_suite.head_sha
+                  : null;
+
+            const openPrs = await github.paginate(github.rest.pulls.list, {
+              owner,
+              repo,
+              state: "open",
+              per_page: 100,
+            });
+
+            const candidates = openPrs.filter((pr) => {
+              if (pr.user?.login !== "dependabot[bot]") return false;
+              if (pr.draft) return false;
+              if (targetSha && pr.head.sha !== targetSha) return false;
+              return true;
+            });
+
+            if (candidates.length === 0) {
+              core.info("No matching open Dependabot PRs.");
+              return;
+            }
+
+            function isEligibleUpdate(pr) {
+              // 1. Grouped minor & patch updates defined in dependabot.yml
+              if (
+                pr.head.ref.startsWith("dependabot/npm_and_yarn/") &&
+                pr.head.ref.includes("minor-and-patch")
+              ) {
+                return { ok: true, reason: "grouped minor-and-patch" };
+              }
+
+              // 2. Single-package updates (e.g. security updates): allow same-major bumps only
+              const match = pr.title.match(
+                /\bfrom\s+v?(\d+)\.(\d+)\.(\d+)(?:[^\s]*)?\s+to\s+v?(\d+)\.(\d+)\.(\d+)/i,
+              );
+              if (match) {
+                const fromMajor = Number(match[1]);
+                const toMajor = Number(match[4]);
+                if (toMajor === fromMajor) {
+                  return { ok: true, reason: `same-major (${fromMajor}.x)` };
+                }
+                return {
+                  ok: false,
+                  reason: `major bump (${fromMajor}.x -> ${toMajor}.x)`,
+                };
+              }
+
+              return { ok: false, reason: "unrecognized update scope" };
+            }
+
+            for (const candidate of candidates) {
+              const prNumber = candidate.number;
+              const sha = candidate.head.sha;
+              core.info(`Evaluating PR #${prNumber}: ${candidate.title}`);
+
+              const eligibility = isEligibleUpdate(candidate);
+              if (!eligibility.ok) {
+                core.info(`Skipping PR #${prNumber}: ${eligibility.reason}`);
+                continue;
+              }
+
+              // GITHUB_TOKEN cannot merge PRs that modify .github/workflows/*
+              const files = await github.paginate(github.rest.pulls.listFiles, {
+                owner,
+                repo,
+                pull_number: prNumber,
+                per_page: 100,
+              });
+              if (files.some((f) => f.filename.startsWith(".github/workflows/"))) {
+                core.info(
+                  `Skipping PR #${prNumber}: touches .github/workflows/ (manual merge required)`,
+                );
+                continue;
+              }
+
+              // 1. Verify classic commit statuses (including Vercel)
+              const { data: combined } = await github.rest.repos.getCombinedStatusForRef({
+                owner,
+                repo,
+                ref: sha,
+              });
+              const statuses = combined.statuses ?? [];
+              const vercelStatus = statuses.find((s) => /^Vercel\b/i.test(s.context));
+
+              if (requireVercel && (!vercelStatus || vercelStatus.state !== "success")) {
+                core.info(
+                  `Waiting on PR #${prNumber}: Vercel status is "${vercelStatus?.state ?? "missing"}"`,
+                );
+                continue;
+              }
+
+              const nonGreenStatuses = statuses.filter((s) => s.state !== "success");
+              if (nonGreenStatuses.length > 0) {
+                core.info(
+                  `Waiting on PR #${prNumber}: non-green statuses: ${nonGreenStatuses
+                    .map((s) => `${s.context}=${s.state}`)
+                    .join(", ")}`,
+                );
+                continue;
+              }
+
+              // 2. Verify all latest Check Runs (excluding this workflow's job)
+              const { data: checksData } = await github.rest.checks.listForRef({
+                owner,
+                repo,
+                ref: sha,
+                filter: "latest",
+                per_page: 100,
+              });
+              const otherChecks = (checksData.check_runs ?? []).filter(
+                (run) => run.name !== "Auto-merge Dependabot PR",
+              );
+
+              const pendingOrFailed = otherChecks.filter(
+                (run) =>
+                  run.status !== "completed" ||
+                  !["success", "neutral", "skipped"].includes(run.conclusion ?? ""),
+              );
+              if (pendingOrFailed.length > 0) {
+                core.info(
+                  `Waiting on PR #${prNumber}: checks not green: ${pendingOrFailed
+                    .map((r) => `${r.name}=${r.status}/${r.conclusion ?? "pending"}`)
+                    .join(", ")}`,
+                );
+                continue;
+              }
+
+              if (!requireVercel && statuses.length === 0 && otherChecks.length === 0) {
+                core.info(`Skipping PR #${prNumber}: no CI checks or commit statuses present`);
+                continue;
+              }
+
+              // 3. Re-fetch PR for mergeability and squash-merge pinned to the checked SHA
+              const { data: fullPr } = await github.rest.pulls.get({
+                owner,
+                repo,
+                pull_number: prNumber,
+              });
+              if (fullPr.merged) {
+                core.info(`PR #${prNumber} is already merged.`);
+                continue;
+              }
+              if (fullPr.mergeable === false) {
+                core.info(`Skipping PR #${prNumber}: merge conflict.`);
+                continue;
+              }
+
+              core.info(`Merging PR #${prNumber} (${eligibility.reason})...`);
+              await github.rest.pulls.merge({
+                owner,
+                repo,
+                pull_number: prNumber,
+                sha,
+                merge_method: "squash",
+              });
+              core.info(`Merged PR #${prNumber}.`);
+            }
