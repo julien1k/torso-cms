@@ -121,7 +121,8 @@ describe('markdown as a source', () => {
         }
       }
     }
-  })
+    // About 5,000 parse round trips: 2-3s on a laptop, 6-8s on a CI runner.
+  }, 30_000)
 
   it('matches rendered Markdown on the page, including a wrapped line', () => {
     const manifest = clientManifest([analyze(post, 'content/post.mdx')])

@@ -1,51 +1,94 @@
 "use client"
 
+import * as React from "react"
 import {
-  Accordion as AccordionRoot,
-  AccordionHeader,
+  AccordionHeader as AccordionHeaderPrimitive,
   AccordionItem as AccordionItemPrimitive,
-  AccordionPanel,
+  AccordionPanel as AccordionPanelPrimitive,
+  Accordion as AccordionPrimitive,
   AccordionTrigger as AccordionTriggerPrimitive,
 } from "@ui-sdk/react/accordion"
+import { cn } from "cn"
 import { ChevronDownIcon } from "lucide-react"
-import type { ComponentProps, ReactNode } from "react"
-import { cn } from "@/lib/utils"
 
-type WithClass<T> = Omit<T, "className"> & { className?: string }
-
-function Accordion({ className, ...props }: WithClass<ComponentProps<typeof AccordionRoot>>) {
-  return <AccordionRoot className={cn("flex w-full flex-col", className)} {...props} />
-}
-
-function AccordionItem({ className, ...props }: WithClass<ComponentProps<typeof AccordionItemPrimitive>>) {
-  return <AccordionItemPrimitive className={cn("border-b last:border-b-0", className)} {...props} />
-}
-
-function AccordionTrigger({ className, children }: { className?: string; children: ReactNode }) {
+function Accordion({
+  className,
+  collapsible = true,
+  ...props
+}: React.ComponentProps<typeof AccordionPrimitive>) {
   return (
-    <AccordionHeader className="flex">
-      <AccordionTriggerPrimitive
-        className={cn(
-          "group flex flex-1 items-start justify-between gap-4 rounded-lg py-4 text-left font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50 data-disabled:opacity-50",
-          className,
-        )}
-      >
-        {children}
-        <ChevronDownIcon
-          aria-hidden="true"
-          className="mt-1 size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-(--ease-out) group-data-open:rotate-180"
-        />
-      </AccordionTriggerPrimitive>
-    </AccordionHeader>
+    <AccordionPrimitive
+      collapsible={collapsible}
+      className={cn("flex w-full flex-col", className)}
+      {...props}
+    />
   )
 }
 
-function AccordionContent({ className, children }: { className?: string; children: ReactNode }) {
+function AccordionItem({
+  className,
+  ...props
+}: React.ComponentProps<typeof AccordionItemPrimitive>) {
+  return (
+    <AccordionItemPrimitive
+      className={cn("not-last:border-b", className)}
+      {...props}
+    />
+  )
+}
+
+function AccordionTrigger({
+  className,
+  children,
+  ...props
+}: Omit<React.ComponentProps<typeof AccordionTriggerPrimitive>, "children"> & {
+  children?: React.ReactNode
+}) {
+  return (
+    <AccordionHeaderPrimitive className="flex">
+      <AccordionTriggerPrimitive
+        className={cn(
+          "group/accordion-trigger relative flex flex-1 items-start justify-between gap-4 rounded-lg py-4 text-left font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50 aria-disabled:pointer-events-none aria-disabled:opacity-50 **:data-[slot=accordion-trigger-icon]:ml-auto **:data-[slot=accordion-trigger-icon]:size-4 **:data-[slot=accordion-trigger-icon]:text-muted-foreground",
+          className
+        )}
+        {...props}
+      >
+        {children}
+        {/* One chevron that turns, instead of two that swap. */}
+        <ChevronDownIcon
+          data-slot="accordion-trigger-icon"
+          aria-hidden="true"
+          className="pointer-events-none mt-1 shrink-0 transition-transform duration-200 ease-(--ease-out) group-aria-expanded/accordion-trigger:rotate-180"
+        />
+      </AccordionTriggerPrimitive>
+    </AccordionHeaderPrimitive>
+  )
+}
+
+function AccordionContent({
+  className,
+  children,
+  ...props
+}: Omit<React.ComponentProps<typeof AccordionPanelPrimitive>, "children"> & {
+  children?: React.ReactNode
+}) {
   return (
     // Closed answers stay in the HTML, so find in page, search engines and agents can read them.
-    <AccordionPanel hiddenUntilFound className="h-(--accordion-panel-height) overflow-hidden transition-[height] duration-250 ease-(--ease-out) data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none">
-      <div className={cn("pb-5", className)}>{children}</div>
-    </AccordionPanel>
+    // The panel's own height transitions, since the open and close states are set on it.
+    <AccordionPanelPrimitive
+      hiddenUntilFound
+      className="h-(--accordion-panel-height) overflow-hidden transition-[height] duration-250 ease-(--ease-out) data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none"
+      {...props}
+    >
+      <div
+        className={cn(
+          "pt-0 pb-5 [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground [&_p:not(:last-child)]:mb-4",
+          className
+        )}
+      >
+        {children}
+      </div>
+    </AccordionPanelPrimitive>
   )
 }
 

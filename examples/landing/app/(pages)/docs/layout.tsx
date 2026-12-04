@@ -1,4 +1,4 @@
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { slug } from "@/mdx-components";
 
 /** The sections of the docs page, in order. Each must match a second-level heading in page.mdx. */
@@ -48,7 +48,7 @@ export default function DocsLayout({ children }: LayoutProps<"/docs">) {
             -
           </span>
         </CollapsibleTrigger>
-        <CollapsiblePanel hiddenUntilFound>
+        <CollapsibleContent hiddenUntilFound>
           <ul className="border-t px-4 py-2">
             {sections.map((title) => (
               <li key={title}>
@@ -58,7 +58,7 @@ export default function DocsLayout({ children }: LayoutProps<"/docs">) {
               </li>
             ))}
           </ul>
-        </CollapsiblePanel>
+        </CollapsibleContent>
       </Collapsible>
       <article className="min-w-0 max-w-2xl">{children}</article>
     </div>
