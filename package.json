@@ -51,7 +51,7 @@
     "prepublishOnly": "pnpm build && pnpm test"
   },
   "dependencies": {
-    "@babel/parser": "^8.1.5",
+    "@babel/parser": "^7.26.0",
     "magic-string": "^0.30.17",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-frontmatter": "^2.0.1",
