@@ -51,7 +51,7 @@
     "prepublishOnly": "pnpm build && pnpm test"
   },
   "dependencies": {
-    "@babel/parser": "^7.26.0",
+    "@babel/parser": "^8.1.5",
     "magic-string": "^0.30.17",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-frontmatter": "^2.0.1",
@@ -63,10 +63,10 @@
   },
   "devDependencies": {
     "@babel/types": "^7.26.0",
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.11",
     "happy-dom": "^21.0.4",
-    "typescript": "^5.7.0",
-    "vitest": "^3.0.0"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   },
   "peerDependencies": {
     "next": ">=15"
