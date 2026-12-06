@@ -30,23 +30,23 @@ export declare function mountEditor(resolveDom: (doc: Document, manifest: any) =
             text?: string;
             limit?: number;
         }) => {
-            items: {
-                id: string;
-                kind: "text" | "link";
-                text: string;
-                file?: string;
-                unsaved?: true;
-            }[];
-            more: number;
-            readOnly: number;
             page: string;
-            saves: "commit" | "pull-request" | "disk";
+            saves: "commit" | "disk" | "pull-request";
             unsaved: {
                 id: string;
                 from: string;
                 to: string;
             }[];
             awaitingDeploy: number;
+            items: {
+                id: string;
+                kind: 'text' | 'link';
+                text: string;
+                file?: string;
+                unsaved?: true;
+            }[];
+            more: number;
+            readOnly: number;
         };
         edit: (input: {
             edits?: {
@@ -55,7 +55,7 @@ export declare function mountEditor(resolveDom: (doc: Document, manifest: any) =
             }[];
         }) => {
             page: string;
-            saves: "commit" | "pull-request" | "disk";
+            saves: "commit" | "disk" | "pull-request";
             unsaved: {
                 id: string;
                 from: string;
@@ -71,7 +71,7 @@ export declare function mountEditor(resolveDom: (doc: Document, manifest: any) =
         };
         save: () => Promise<{
             page: string;
-            saves: "commit" | "pull-request" | "disk";
+            saves: "commit" | "disk" | "pull-request";
             unsaved: {
                 id: string;
                 from: string;
@@ -83,7 +83,7 @@ export declare function mountEditor(resolveDom: (doc: Document, manifest: any) =
         }>;
         discard: () => {
             page: string;
-            saves: "commit" | "pull-request" | "disk";
+            saves: "commit" | "disk" | "pull-request";
             unsaved: {
                 id: string;
                 from: string;
@@ -99,25 +99,25 @@ export declare function mountEditor(resolveDom: (doc: Document, manifest: any) =
             ok: boolean;
             message: string;
         } | {
-            items: {
-                id: string;
-                kind: "text" | "link";
-                text: string;
-                file?: string;
-                unsaved?: true;
-            }[];
-            more: number;
-            readOnly: number;
             page: string;
-            saves: "commit" | "pull-request" | "disk";
+            saves: "commit" | "disk" | "pull-request";
             unsaved: {
                 id: string;
                 from: string;
                 to: string;
             }[];
             awaitingDeploy: number;
-            ok: boolean;
+            items: {
+                id: string;
+                kind: 'text' | 'link';
+                text: string;
+                file?: string;
+                unsaved?: true;
+            }[];
+            more: number;
+            readOnly: number;
             message?: undefined;
+            ok: boolean;
         }>;
     };
 };
