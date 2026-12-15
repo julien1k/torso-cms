@@ -1,11 +1,13 @@
 # Managed by julien1k/julien1k.com (standards/dependabot)
+#
+# Every PR costs a preview build, so version updates run monthly and land in at
+# most two npm PRs and one Actions PR. Security updates ignore the schedule.
 version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
-      interval: "weekly"
-      day: "monday"
+      interval: "monthly"
       time: "07:00"
       timezone: "Europe/Berlin"
     cooldown:
@@ -19,6 +21,7 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      # Auto-merged: dependabot-automerge.yml matches this group by name.
       minor-and-patch:
         applies-to: version-updates
         patterns:
@@ -26,12 +29,17 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      # Whatever the group above leaves over: majors and prereleases. The first
+      # matching group wins, so this one has to stay last.
+      majors-and-rest:
+        applies-to: version-updates
+        patterns:
+          - "*"
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
-      day: "monday"
+      interval: "monthly"
       time: "07:00"
       timezone: "Europe/Berlin"
     cooldown:
@@ -41,6 +49,3 @@ updates:
       github-actions:
         patterns:
           - "*"
-        update-types:
-          - "minor"
-          - "patch"
